@@ -49,6 +49,7 @@ class ChatController extends Controller
             'messages' => $messages->map(fn($m) => [
                 'role' => $m->role,
                 'content' => $m->content,
+                'files' => $m->meta['bitrix24_files'] ?? [],
                 'created_at' => $m->created_at->toISOString(),
             ]),
         ]);
@@ -65,20 +66,37 @@ class ChatController extends Controller
         $request->validate([
             'session_id' => ['required', 'string', 'max:255'],
             'message' => ['required', 'string', 'max:5000'],
+            'file' => ['nullable', 'file', 'max:10240'], // до 10MB
         ]);
 
         $conversation = $bot->conversations()
             ->where('external_chat_id', $request->input('session_id'))
             ->firstOrFail();
 
-        $response = $this->chatService->handleMessage(
-            $conversation,
-            $request->input('message')
-        );
+        $text = $request->input('message');
+        $fileMeta = null;
+
+        // Обработка файла
+        if ($request->hasFile('file')) {
+            $file = $request->file('file');
+            $path = $file->store('chat-files', 'public');
+            $url = asset('storage/' . $path);
+
+            $fileMeta = [
+                'name' => $file->getClientOriginalName(),
+                'mime' => $file->getMimeType(),
+                'size' => $file->getSize(),
+                'url' => $url,
+                'path' => $path,
+            ];
+        }
+
+        $response = $this->chatService->handleMessage($conversation, $text, $fileMeta);
 
         return response()->json([
             'role' => $response->role,
             'content' => $response->content,
+            'files' => $response->meta['files'] ?? [],
             'created_at' => $response->created_at->toISOString(),
         ]);
     }
@@ -143,6 +161,7 @@ class ChatController extends Controller
             'messages' => $messages->map(fn($m) => [
                 'role' => $m->role,
                 'content' => $m->content,
+                'files' => $m->meta['bitrix24_files'] ?? [],
                 'created_at' => $m->created_at->toISOString(),
             ]),
         ]);

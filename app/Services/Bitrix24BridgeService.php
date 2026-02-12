@@ -44,6 +44,12 @@ class Bitrix24BridgeService
 
         try {
             if ($message->role === 'user') {
+                $messagePayload = $this->buildMessagePayload($message);
+                Log::info('Sending to Bitrix24', [
+                    'message_payload' => $messagePayload,
+                    'bx_chat_id' => $bxChatId,
+                    'connector_id' => $connectorId,
+                ]);
                 $result = $this->appService->apiCall($connection, 'imconnector.send.messages', [
                     'CONNECTOR' => $connectorId,
                     'LINE' => $lineId,
@@ -56,10 +62,7 @@ class Bitrix24BridgeService
                             'chat' => [
                                 'id' => $bxChatId,
                             ],
-                            'message' => [
-                                'id' => 'msg_' . $message->id,
-                                'text' => $message->content,
-                            ],
+                            'message' => $messagePayload,
                         ],
                     ],
                 ]);
@@ -186,5 +189,40 @@ class Bitrix24BridgeService
         } catch (\Throwable $e) {
             Log::warning('Delivery confirmation failed', ['error' => $e->getMessage()]);
         }
+    }
+
+
+    private function buildMessagePayload(Message $message): array
+    {
+        $payload = [
+            'id' => 'msg_' . $message->id,
+            'text' => $message->content ?: '',
+        ];
+
+        $files = $this->formatFilesForBitrix($message);
+        if (!empty($files)) {
+            $payload['files'] = $files;
+            // Убираем текст-заглушку с эмодзи
+            if (str_starts_with($payload['text'], '📎 ') || str_starts_with($payload['text'], '📷 ')) {
+                $payload['text'] = '';
+            }
+        }
+
+        return $payload;
+    }
+
+    private function formatFilesForBitrix(Message $message): array
+    {
+        $files = $message->meta['files'] ?? [];
+        if (empty($files)) return [];
+
+        $result = [];
+        foreach ($files as $file) {
+            $result[] = [
+                'url' => $file['url'] ?? '',
+                'name' => $file['name'] ?? 'file',
+            ];
+        }
+        return $result;
     }
 }

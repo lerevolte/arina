@@ -63,12 +63,15 @@ class ChatService
     /**
      * Обработать входящее сообщение
      */
-    public function handleMessage(Conversation $conversation, string $text): Message
+    public function handleMessage(Conversation $conversation, string $text, ?array $fileMeta = null): Message
     {
+        $filesArray = $fileMeta ? [$fileMeta] : [];
+
         if ($conversation->status === 'operator') {
             $userMsg = $conversation->messages()->create([
                 'role' => 'user',
                 'content' => $text,
+                'meta' => $fileMeta ? ['files' => $filesArray] : null,
             ]);
             $this->syncToBitrix($conversation, $userMsg);
             return $userMsg;
@@ -78,24 +81,22 @@ class ChatService
             $userMsg = $conversation->messages()->create([
                 'role' => 'user',
                 'content' => $text,
+                'meta' => $fileMeta ? ['files' => $filesArray] : null,
             ]);
             $this->syncToBitrix($conversation, $userMsg);
             return $userMsg;
         }
 
-        // Сохраняем сообщение клиента вручную (не через openAI->chat)
         $userMsg = $conversation->messages()->create([
             'role' => 'user',
             'content' => $text,
+            'meta' => $fileMeta ? ['files' => $filesArray] : null,
         ]);
 
-        // Синхронизируем клиента в Битрикс — здесь сохранится real_chat_id
         $this->syncToBitrix($conversation, $userMsg);
 
-        // Теперь получаем ответ от AI
         $assistantMsg = $this->openAI->chatWithoutSavingUser($conversation, $text);
 
-        // Синхронизируем ответ бота — real_chat_id уже есть
         $this->syncToBitrix($conversation, $assistantMsg);
 
         return $assistantMsg;
